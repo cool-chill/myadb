@@ -33,6 +33,7 @@ MyADB 是一个 KernelSU / Magisk / APatch 模块，用于控制系统 adbd 的�
 6. **双语必须同步**：`webui/src/i18n/zh.json` 与 `en.json` 的键集合和占位符必须完全一致，CI 会检查。
 7. **不越界**：不修改 `/system`、不改 SELinux 策略、不做反检测/隐藏/绕过风控。
 8. **生成物与源码**：`module/bin/adbctl` 是 `core/adbctl.sh` 的副本；`module/webroot` 是 WebUI 构建产物。修改源文件后必须重新生成并提交。
+9. **文档必须同步**：任何影响命令、配置、退出码、USB/密钥/通知能力、WebUI、测试基线或版本的变更，提交前必须按第 7.0 节核查并更新对应文档；缺失文档更新视为任务未完成。
 
 ## 3. 仓库地图
 
@@ -216,6 +217,41 @@ sh tests/adbctl.test.sh
 
 ## 7. 常见修改流程
 
+### 7.0 每次变更的文档同步检查（强制）
+
+任何代码、命令、配置、退出码、WebUI、测试或发布变更，提交前都必须执行本节检查；发现缺失立即补充。文档核对结果要写进提交说明或 PR 描述。
+
+| 变更类型 | 必须核查并更新的文件 |
+|---|---|
+| 命令、参数、JSON 字段 | `README.md`、`README_EN.md`、`AGENTS.md` 命令表、两版 `USER_GUIDE`、`docs/design.md` 第 5.1 与第 17 节 |
+| 配置键 | `README.md` / `README_EN.md` 配置表、`AGENTS.md` 配置键、两版 `USER_GUIDE`、`docs/design.md` 第 5.7 节、`customize.sh`、`schema.ts` |
+| 退出码、错误文案 | `README.md` / `README_EN.md` 退出码与故障排查、两版 `USER_GUIDE` 第 7.3 节、`AGENTS.md` 退出码、`docs/design.md` 第 5.6 节、`errors.ts`、双词典 |
+| USB、密钥、通知等能力 | `README.md` / `README_EN.md` 功能与 WebUI 表、两版 `USER_GUIDE` 第 10 节、`AGENTS.md` 第 6 节、`docs/design.md` 第 17 节 |
+| WebUI、性能 | `README.md` / `README_EN.md` WebUI 表、两版 `USER_GUIDE`、`AGENTS.md` 第 6.3 节、`docs/design.md` 第 17 节、`docs/TEST_REPORT.md` 第 0 节 |
+| 测试或基线 | `AGENTS.md` 第 8.3 节与基线、`docs/TEST_REPORT.md` 第 0 节、`docs/CHANGELOG.md` |
+| 版本或发布 | `module/module.prop`、`webui/package.json` / `package-lock.json`、`webui/src/lib/constants.ts`、`docs/CHANGELOG.md`、README 最新发布链接、两版 `USER_GUIDE` 构建产物、`AGENTS.md` 第 15 节 |
+
+每次提交前至少执行以下检索并人工确认结果：
+
+```bash
+# 版本与发布产物一致性
+rg -n "version=v|versionCode=|APP_VERSION|Latest release|最新发布|dist/myadb-v" module/module.prop webui/package.json webui/package-lock.json webui/src/lib/constants.ts README.md README_EN.md AGENTS.md docs/
+
+# 已移除能力与旧基线残留；命中历史章节时必须确认已标注为历史
+rg -n "notification=true|run/notify.pid|adbctl notify|notify-daemon|notify-loop|87 项|30 项|143 键|dist/myadb-v1.0.0" README.md README_EN.md AGENTS.md docs/
+
+# 新能力是否已写入主要文档
+rg -n "snapshot|error_code=16|wireless|ncm|midi|timeout|有效期" README.md README_EN.md AGENTS.md docs/
+```
+
+规则：
+
+- 检索结果可能命中本节示例命令本身或已标注的历史章节；示例行与历史记录可以忽略，其余命中必须修复。
+- 历史章节允许保留旧能力描述，但必须明确标注“历史”，并说明当前版本的变化。
+- 只改代码不改文档、只改中文不改英文、只改表格不改故障排查，均视为未完成。
+- 发布前必须额外核对 `docs/CHANGELOG.md`、`module/module.prop` 与 README 的版本链接。
+- 本节检查结论写入提交说明，例如 `docs: sync README, AGENTS and user guides`。
+
 ### 7.1 新增 adbctl 命令
 
 1. 在 `core/adbctl.sh` 增加 `cmd_xxx` 函数。
@@ -290,7 +326,14 @@ shellcheck -s sh core/adbctl.sh module/*.sh tests/*.sh
 shellcheck -s bash scripts/build.sh
 sh tests/adbctl.test.sh
 diff -u core/adbctl.sh module/bin/adbctl
+
+# 文档一致性核对（规则见 7.0）
+rg -n "version=v|versionCode=|APP_VERSION|Latest release|最新发布|dist/myadb-v" module/module.prop webui/package.json webui/package-lock.json webui/src/lib/constants.ts README.md README_EN.md AGENTS.md docs/
+rg -n "notification=true|run/notify.pid|adbctl notify|notify-daemon|notify-loop|87 项|30 项|143 键|dist/myadb-v1.0.0" README.md README_EN.md AGENTS.md docs/
+rg -n "snapshot|error_code=16|wireless|ncm|midi|timeout|有效期" README.md README_EN.md AGENTS.md docs/
 ```
+
+文档检查结果必须人工确认；历史章节允许保留旧能力描述，但必须标注为历史并说明当前版本变化。
 
 当前基线（v1.1.0）：adbctl 集成测试 128 项、Vitest 38 项、i18n 160 键。数字会随功能变化，以命令结果为准。
 
@@ -308,7 +351,7 @@ CI 通过是合并前提。
 
 1. 确认所有检查通过。
 2. 修改 `module/module.prop` 的 `version` 与 `versionCode`。
-3. 更新 `docs/CHANGELOG.md`。
+3. 更新 `docs/CHANGELOG.md`，并按第 7.0 节完成文档同步检查。
 4. 如有 WebUI 改动，运行 `npm run build`。
 5. 同步 `adbctl`：
 
