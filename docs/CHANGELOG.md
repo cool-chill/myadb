@@ -2,7 +2,7 @@
 
 所有版本变更记录。版本号与 `module/module.prop` 的 `version` 保持同步。
 
-## v1.1.0 - 2026-11-27
+## v1.1.0 - 2026-11-28
 
 GitHub Release：<https://github.com/cool-chill/myadb/releases/tag/v1.1.0>
 

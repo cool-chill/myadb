@@ -1,11 +1,40 @@
 # MyADB 真机测试报告
 
+## 0. v1.1.0 自动化验证（2026-11-28）
+
+v1.1.0 在当前开发环境完成自动化验证与发布检查；真机回归仍需在 Android 11 / 14 / 17 设备上补测。
+
+| 检查 | 结果 |
+|---|---|
+| `shellcheck -s sh core/adbctl.sh module/*.sh tests/*.sh` | 通过，零告警 |
+| `shellcheck -s bash scripts/build.sh` | 通过 |
+| `sh tests/adbctl.test.sh` | 128 项通过 |
+| `npm run lint` / `npm run typecheck` | 通过 |
+| `npm run i18n:check` | zh/en 160 键一致 |
+| `npm test` | 38 项通过 |
+| `npm run build` | 通过，生成 `module/webroot` |
+| `diff -u core/adbctl.sh module/bin/adbctl` | 无差异 |
+| `./scripts/build.sh` | 产出 `dist/myadb-v1.1.0.zip` |
+| GitHub Actions | `module`、`webui`、`release` 全部 success |
+
+v1.1.0 自动化覆盖重点：
+
+- 密钥持久删除、框架清理失败回退（16）、异步清理后写回、导入/恢复同步框架。
+- USB `ncm` / `midi` / `rndis` 回退、无线调试回读、授权有效期写入。
+- `snapshot` 分段输出与未知段拒绝。
+- 旧通知清理、配置中残留 `notification` 被忽略、v1.1.0 不再发布通知。
+- WebUI 快照请求去重、变更后缓存失效、密钥就地反馈、空路径禁用、撤销全部授权。
+
+性能说明：第 3 节数据来自 v1.0.0 真机；v1.1.0 通过 `snapshot`、1.5 秒缓存与设置页懒加载减少调用次数，具体耗时需在 v1.1.0 真机上复测。
+
+> 第 1 节起为 v1.0.0 真机历史记录。v1.0.0 中的 `notify` / `notify-daemon` 与常驻通知已在 v1.1.0 移除；v1.1.0 不发布任何通知。
+
 日期：2026-11-27 至 2026-11-28
-测试版本：v1.0.0（tag `v1.0.0`，提交 `30917f9`）
-自动化基线：adbctl 集成测试 87 项、Vitest 30 项、i18n 143 键
+测试版本：v1.0.0（tag `v1.0.0`，提交 `30917f9`，历史记录）
+自动化基线（历史）：adbctl 集成测试 87 项、Vitest 30 项、i18n 143 键
 测试方式：通过 ADB 连接远程测试设备，安装模块并验证 CLI、WebUI、配置、密钥与开机应用逻辑。
 
-## 1. 测试环境
+## 1. v1.0.0 测试环境（历史）
 
 | 项 | 值 |
 |---|---|
@@ -19,7 +48,7 @@
 | 设备地址 | 192.168.31.21 |
 | 测试连接 | `cn-js-1.qwq.fan:27789`（转发到设备 adbd） |
 
-## 2. 测试结果概览
+## 2. v1.0.0 测试结果概览（历史）
 
 | 项目 | 结果 |
 |---|---|
@@ -47,7 +76,7 @@
 | WebUI 首屏渲染 | 通过，Shell 在 1 秒内出现；数据约 2 秒内加载完成 |
 | 实际重启开机自启 | 通过，重启后约 20 秒重连，`boot-apply` 成功，端口 5555 正常监听 |
 
-## 3. 性能数据
+## 3. v1.0.0 性能数据（历史）
 
 优化前：
 

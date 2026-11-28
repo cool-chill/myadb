@@ -144,7 +144,7 @@ sh tests/adbctl.test.sh
 | `config ...` | 配置读写 |
 | `refresh-desc` | 更新 `ksud` 的 `override.description` |
 
-退出码：`0` 成功，`10` listen_addrs 接管，`11` 端口占用，`12` adbd 启动失败并回滚，`13` 无 root，`14` 端口非法，`15` 其他错误。
+退出码：`0` 成功，`10` listen_addrs 接管，`11` 端口占用，`12` adbd 启动失败并回滚，`13` 无 root，`14` 端口非法，`15` 其他错误，`16` 密钥已写入但框架缓存未清除（需重启）。
 
 配置：
 
@@ -172,6 +172,7 @@ sh tests/adbctl.test.sh
 - 只扫描 adbd 自己的 fd，避免为了一个端口遍历所有进程导致 `status` 变慢。
 - 端口被其他进程占用时，优先用 `ss -tlnp` 取 pid，失败再回退全量 `/proc/*/fd` 扫描。
 - `cfg_init_cache` 把 `ksud module config list` 缓存到 `$MODDIR/.ksud.cache`（临时文件原子替换），避免一次命令内多次调用 `ksud`。
+- `snapshot` 一次聚合多段只读 JSON，WebUI 在 1.5 秒内复用同一请求结果，变更成功后立即失效。
 
 回滚：变更前记录 `prev_port` 与 `prev_adb_enabled`；等待监听失败时恢复属性、重启 adbd，并按 `restore_adb_enabled` 恢复 `adb_enabled`。
 
@@ -198,7 +199,7 @@ sh tests/adbctl.test.sh
 - 命令路径固定为 `/data/adb/modules/myadb/bin/adbctl`。
 - 参数必须数组化并 shell quote，禁止拼接未转义字符串。
 - `schema.ts` 必须先校验 CLI 输出，解析失败不能让页面崩溃。
-- 所有操作完成后重新拉取 `status` 与 `config`，不做乐观更新。
+- 所有操作完成后重新拉取对应快照段（主页 `status`/`config`，设置页 `usb`/`keys`），不做乐观更新。
 - 错误码通过 `errorRef` 映射到 `error.*` 文案。
 - 设置页包含已授权设备列表、USB 控制与 ADB 密钥反馈；删除授权会二次确认。
 - 页面首屏使用 `fetchSnapshot`，变更成功后必须清空前端缓存。

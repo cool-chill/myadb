@@ -95,7 +95,7 @@ AOSP adbd 没有 `--port` 参数，端口按 `service.adb.listen_addrs` > `servi
 ┌──────────────────────┐   ksu.exec / spawn    ┌────────────────────────┐
 │ WebUI (React SPA)    │ ────────────────────► │  adbctl（POSIX shell）  │
 │ module/webroot       │ ◄──────────────────── │  唯一业务逻辑            │
-└──────────────────────┘   status --json       └───────┬────────────────┘
+└──────────────────────┘   status / snapshot   └───────┬────────────────┘
                                                        │
 ┌──────────────────────┐   $MODDIR/bin/adbctl          │ getprop/setprop/settings
 │ service.sh           │ ──────────────────────────────┤ /proc/net/tcp
@@ -111,6 +111,8 @@ AOSP adbd 没有 `--port` 参数，端口按 `service.adb.listen_addrs` > `servi
 
 1. **业务逻辑只有一份**：`adbctl` 是唯一事实来源，`service.sh`、`action.sh`、WebUI 都调它。
 2. **状态以实测为准**：`/proc` inode 校验，不信任 `getprop`。
+
+v1.1.0 补充第三条：WebUI 通过 `snapshot` 一次读取多段只读状态，并做 1.5 秒短缓存，变更成功后立即失效。
 
 WebUI 是纯展示层，不做任何业务判断，也不直接拼 shell 命令。
 
@@ -129,7 +131,11 @@ WebUI 是纯展示层，不做任何业务判断，也不直接拼 shell 命令�
 | `adbctl boot` | `on\|off [--port N]` | 开机自启 |
 | `adbctl doctor` | `--json` | 环境诊断 |
 | `adbctl log` | `[-n N]` | 最近日志 |
-| `adbctl keys` | `import <path> \| backup <path> \| restore <path> \| clear` | 密钥管理 |
+| `adbctl snapshot` | `--with status,config[,usb,keys]` | 一次返回多段只读 JSON |
+| `adbctl keys` | `list \| import <path> \| backup <path> \| restore <path> \| remove <ID> \| clear` | 密钥与授权设备管理 |
+| `adbctl usb` | `status \| set adb\|developer\|wireless on\|off \| mode charging\|mtp\|ptp\|rndis\|ncm\|midi \| timeout DAYS` | USB、无线调试与授权有效期 |
+| `adbctl config` | `[get KEY \| set KEY VALUE]` | 配置读写 |
+| `adbctl cleanup-legacy-notify` | — | 内部命令，清理旧版通知守护进程 |
 
 约定：**CLI 不输出本地化文案**，只输出 JSON 与退出码；中英文由 UI 按错误码渲染。
 
@@ -202,6 +208,7 @@ WebUI 是纯展示层，不做任何业务判断，也不直接拼 shell 命令�
 | 13 | 无 root | 未获得 root 权限 | Root not granted |
 | 14 | 端口非法 | 端口需在 1024–65535 | Port must be 1024–65535 |
 | 15 | 其他系统错误 | 执行失败，见日志 | Command failed, see log |
+| 16 | 密钥已写入但框架缓存未清除 | 密钥已写入，但框架授权缓存未能清除，请重启设备后再试 | Keys were written but the framework authorization cache could not be cleared |
 
 ### 5.7 配置键
 
@@ -220,6 +227,8 @@ WebUI 是纯展示层，不做任何业务判断，也不直接拼 shell 命令�
 ### 5.8 状态文件与日志
 
 状态文件：`/data/adb/modules/myadb/state`，`key=value`，只用于回滚与展示。
+
+密钥备份：`/data/adb/modules/myadb/backup/`，文件权限 `600`。框架临时授权存储位于 `/data/misc/adb/adb_temp_keys.xml`，删除授权时需等待其清理后再写回。
 
 日志：`/data/adb/modules/myadb/log/adbctl.log`，单文件滚动 200 行：
 
@@ -255,8 +264,8 @@ myadb/
 ```
 id=myadb
 name=MyADB 无线调试控制器
-version=v1.0.0
-versionCode=10000
+version=v1.1.0
+versionCode=10100
 author=coolchill
 description=控制系统 adbd 的 TCP 端口，支持自定义端口与开机自启
 ```
@@ -269,10 +278,10 @@ description=控制系统 adbd 的 TCP 端口，支持自定义端口与开机自
 |---|---|
 | `customize.sh` | 安装时：`chmod 755 bin/adbctl`，初始化配置 |
 | `post-fs-data.sh` | 只做目录与权限准备，不动 adbd |
-| `service.sh` | 等待 `sys.boot_completed`，按配置应用，失败重试 |
+| `service.sh` | 等待 `sys.boot_completed`，按配置应用，失败重试，并清理旧通知守护进程 |
 | `boot-completed.sh` | 补一次状态校验并刷新 `override.description` |
 | `action.sh` | 打开 WebUI；无 WebUI 环境则输出 `adbctl status --json` |
-| `uninstall.sh` | 删除日志与 state；恢复端口为 -1（带提示），不删系统 `adb_keys` |
+| `uninstall.sh` | 关闭端口，清理旧通知守护进程，删除日志、备份、state 与 config；不删系统 `adb_keys` |
 
 `service.sh`：
 
@@ -649,18 +658,33 @@ myadb/
 | 开源协议 | GPL-3.0 |
 | 工期 | 9.5 人日，按 10–11 排期 |
 
-本方案可直接作为开发输入；2026-11-28 的实现增补见第 16 节。
+本方案可直接作为开发输入；2026-11-28 的实现增补见第 16、17 节。
 
 ---
 
-## 16. 实现增补（2026-11-28）
+## 16. v1.0.0 实现增补（历史）
 
 在 v3.0 定稿基础上，实际实现增加了以下能力，均已同步到 `README.md`、用户指南与 `AGENTS.md`：
 
 - **已授权设备管理**：新增 `keys list` 与 `keys remove <ID>`；WebUI 设置页列出注释、MD5 指纹与算法，可删除单条授权并自动备份。
-- **USB 控制**：新增 `usb status`、`usb set adb|developer on|off`、`usb mode charging|mtp|ptp|rndis|midi`；WebUI 设置页提供对应开关与模式按钮。
-- **常驻通知**：新增 `notification` 配置（默认 `true`）与 `notify` / `notify-daemon` / `notify-loop` 命令；`service.sh` 在开机应用后启动守护进程，每 15 秒发布状态通知。
+- **USB 控制（v1.0.0）**：新增 `usb status`、`usb set adb|developer on|off`、`usb mode charging|mtp|ptp|rndis|midi`；WebUI 设置页提供对应开关与模式按钮。v1.1.0 扩展见第 17 节。
+- **常驻通知**：v1.0.0 曾新增 `notification` 配置与 `notify` / `notify-daemon` / `notify-loop` 命令；该能力已在 v1.1.0 移除，见第 17 节。
   - Android 11+ 的 shell 通知无法设置点击 Intent（`getIntentSender` 需要 uid 1000），因此通知只展示状态，WebUI 仍从管理器进入；本方案继续不引入 APK。
 - **文档与测试**：新增 `docs/TEST_REPORT.md`，记录 Pixel 7 / Android 17 / KernelSU 与 Android 11 / Magisk 的真机结果；`CLAUDE.md` 改为 `@AGENTS.md` 引用。
 
 本增补不改变第 1–15 节的核心架构与安全边界。
+
+---
+
+## 17. v1.1.0 优化增补（2026-11-27）
+
+v1.1.0 在不改变第 1–15 节边界的前提下完成以下优化：
+
+- **密钥持久删除**：`keys remove` 与 `keys clear` 先调用 `service call adb 3`（`IAdbManager.clearDebuggingKeys()`），等待 `adb_temp_keys.xml` 清理后再原子写回剩余密钥并重启 adbd；失败返回 `16`，`doctor` 输出 `temp_keys_exists` / `temp_keys_count`。
+- **密钥导入/恢复同步框架**：写入前清理框架缓存，失败时写入目标集合并返回 `16`。删除、清除、导入、恢复均自动备份。
+- **USB 补全**：`usb status` 增加 `usb_config`、`usb_state`、`persist_usb_config`、无线调试与授权有效期字段；新增 `usb set wireless on|off`、`usb mode ncm|midi`、`usb timeout DAYS`；`usb mode rndis` 作为网络共享入口优先尝试 NCM。无线调试与模块端口并存时 `doctor` 给出警告。
+- **通知移除**：删除 `notify` / `notify-daemon` / `notify-loop`、`notification` 配置与 WebUI 开关；`service.sh` 与 `uninstall.sh` 改用 `cleanup-legacy-notify`，升级时停止旧守护进程并尽力取消旧通知。
+- **WebUI 性能与反馈**：新增 `snapshot` 段式只读接口；bridge 增加 1.5 秒请求去重缓存，变更成功后失效；设置页懒加载；主页与设置页按资源刷新；ADB 密钥操作提供卡片内即时反馈、空路径禁用、恢复确认与撤销全部授权。
+- **文档与测试**：README、英文 README、用户指南、CHANGELOG 与 `AGENTS.md` 同步；adbctl 集成测试 128 项、Vitest 38 项、i18n 160 键，CI 全部通过。
+
+本节记录 v1.1.0 的实现取舍；通知部分以本节的移除结论为准。

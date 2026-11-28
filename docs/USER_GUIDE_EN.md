@@ -345,6 +345,7 @@ The **Authorized devices** card on the WebUI Settings page lists entries from `/
 - Never shows key material.
 - Deleting one authorization creates an automatic backup under the module `backup/` directory.
 - Deletion also clears the framework authorization cache so old keys do not return when a new device authorizes.
+- Deleting or revoking all authorizations may return `16`: keys were written but the framework cache was not cleared; reboot to complete.
 - Deleting the current computer's key requires that computer to authorize again.
 
 CLI:
@@ -536,7 +537,7 @@ npm run i18n:check
 npm test
 ```
 
-Build artifact: `dist/myadb-v1.0.0.zip`.
+Build artifact: `dist/myadb-v1.1.0.zip`.
 
 ## 17. References
 
